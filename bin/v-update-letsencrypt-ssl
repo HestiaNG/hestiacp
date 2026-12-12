@@ -27,6 +27,21 @@ check_hestia_demo_mode
 #                       Action                             #
 #----------------------------------------------------------#
 
+# Force UTF-8 so idn2 can handle non-ASCII domains
+export LC_ALL=C.UTF-8
+
+# Renewal failures to report to the admin at the end of the run
+le_failures=''
+
+# Record a failed renewal for the admin report: type, user, domain, message
+add_le_failure() {
+	le_failures+="Domain: $3 ($1)
+User: $2
+$4
+
+"
+}
+
 # Set LE counter
 lecounter=0
 max_LE_failures=30
@@ -64,32 +79,43 @@ for user in $("$BIN/v-list-users" list); do
 				sleep 10
 			fi
 			((lecounter++))
+
+			# Convert main domain to punycode, as it is stored that way in the certificate
+			domain_idn=$(idn2 --quiet "${domain,,}" 2> /dev/null || echo "${domain,,}")
+
 			aliases=$(echo "$crt_data" | grep DNS:)
 			aliases=$(echo "$aliases" | sed -e "s/DNS://g" -e "s/,//g")
 			aliases=$(echo "$aliases" | tr ' ' '\n' | sed "/^$/d")
-			aliases=$(echo "$aliases" | egrep -v "^$domain,?$")
+			aliases=$(echo "$aliases" | grep -vxF "$domain_idn")
 			aliases=$(echo "$aliases" | sed -e ':a;N;$!ba;s/\n/,/g')
 
 			# Parsing domain
 			unset SSL_KEY_ALGO
 			parse_object_kv_list $(grep "DOMAIN='$domain'" $USER_DATA/web.conf)
 
-			# Split aliases into array
+			# Map each web.conf alias in punycode to its original form
+			unset alias_map
+			declare -A alias_map
 			IFS=',' read -r -a ALIASES <<< "$ALIAS"
+			for a in "${ALIASES[@]}"; do
+				[[ -z "$a" ]] && continue
+				a_idn=$(idn2 --quiet "$a" 2> /dev/null || echo "$a")
+				alias_map["${a_idn,,}"]="$a"
+			done
 
 			# Unset f_aliases
 			f_aliases=''
 
-			# Loop through all crt aliases
+			# Loop through all crt aliases (punycode) and keep the original web.conf form
 			for alias in ${aliases//,/ }; do
 				# Validate if the alias still exists in web.conf
-				if [[ ",$ALIAS," =~ ,$alias, ]]; then
-					f_aliases+="$alias,"
+				if [[ -n "${alias_map[${alias,,}]}" ]]; then
+					f_aliases+="${alias_map[${alias,,}]},"
 				fi
 			done
 
-			# Remove leading comma
-			if [[ ${f_aliases: -1} = ',' ]]; then f_aliases=${f_aliases::-1}; fi
+			# Remove trailing comma
+			f_aliases=${f_aliases%,}
 
 			# Write the filtered alias list to the default var
 			aliases=$f_aliases
@@ -103,12 +129,17 @@ for user in $("$BIN/v-list-users" list); do
 				echo "$msg"
 				log_event "$E_INVALID" "$domain $msg"
 				$BIN/v-log-action "$user" "Error" "Web" "Let's Encrypt SSL certificate update failed (Domain: $domain)."
+				add_le_failure "web" "$user" "$domain" "$msg"
 				if [ -z "$fail_counter" ]; then
 					add_object_key "web" 'DOMAIN' "$domain" 'LETSENCRYPT_FAIL_COUNT' 'LETSENCRYPT'
 				fi
 				((fail_counter++))
 				update_object_value 'web' 'DOMAIN' "$domain" '$LETSENCRYPT_FAIL_COUNT' "$fail_counter"
 			else
+				# Reset fail counter to 0
+				if [[ -n "$fail_counter" ]]; then
+					update_object_value 'web' 'DOMAIN' "$domain" '$LETSENCRYPT_FAIL_COUNT' '0'
+				fi
 				$BIN/v-log-action "$user" "Info" "Web" "Let's Encrypt SSL certificate renewed (Domain: $domain)."
 			fi
 
@@ -162,6 +193,7 @@ for user in $("$BIN/v-list-users" list); do
 				echo "$msg"
 				$BIN/v-log-action "$user" "Error" "Web" "Let's Encrypt SSL certificate update failed (Domain: $domain)."
 				log_event "$E_INVALID" "$domain $msg"
+				add_le_failure "mail" "$user" "$domain" "$msg"
 				if [ -z "$fail_counter" ]; then
 					add_object_key "mail" 'DOMAIN' "$domain" 'LETSENCRYPT_FAIL_COUNT' 'LETSENCRYPT'
 				fi
@@ -170,7 +202,7 @@ for user in $("$BIN/v-list-users" list); do
 			else
 				# Reset fail counter to 0
 				if [[ -n "$fail_counter" ]]; then
-					update_object_value 'web' 'DOMAIN' "$domain" '$LETSENCRYPT_FAIL_COUNT' '0'
+					update_object_value 'mail' 'DOMAIN' "$domain" '$LETSENCRYPT_FAIL_COUNT' '0'
 				fi
 				$BIN/v-log-action "$user" "Info" "Web" "Let's Encrypt SSL certificate renewed (Domain: $domain)."
 			fi
@@ -178,6 +210,25 @@ for user in $("$BIN/v-list-users" list); do
 	done
 
 done
+
+# Send one summary email to the admin if any renewal failed
+if [ -n "$le_failures" ]; then
+	email=$("$BIN/v-list-user" "$ROOT_USER" json | jq -r '.[].CONTACT')
+	if [ -n "$email" ]; then
+		subj="$(hostname): Let's Encrypt SSL certificate renewal failed"
+		{
+			echo "The following Let's Encrypt SSL certificates could not be renewed:"
+			echo
+			# The mail is sent as HTML: escape the error messages
+			echo -n "$le_failures" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
+			echo "Renewal will be retried on the next run (up to $max_LE_failures attempts per domain)."
+			echo
+			echo "--"
+			echo "Hestia Control Panel"
+			echo "$(hostname)"
+		} | $SENDMAIL -s "$subj" "$email"
+	fi
+fi
 
 # Restart related services
 $BIN/v-restart-web
