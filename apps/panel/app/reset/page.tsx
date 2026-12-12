@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LoginLogo } from "@/components/LoginLogo";
 import { getT } from "@/lib/panel";
 import { completeResetAction, requestResetAction } from "./actions";
 
@@ -27,9 +28,7 @@ export default async function ResetPage({
 	const code = query.code ?? "";
 	return (
 		<div className="login">
-			<a href="/" className="u-block u-mb40">
-				<img src="/images/logo.svg" alt="HestiaCP" width="100" height="120" />
-			</a>
+			<LoginLogo />
 			<h1 className="login-title">{t("Forgot Password")}</h1>
 			{query.sent ? (
 				<p>

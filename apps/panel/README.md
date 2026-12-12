@@ -102,7 +102,7 @@ On top of the spike slice, the production shell pieces are in:
   slice (layout, login, 2FA, user list) is wired; domain pages get
   wired as they are built in Phases 2–3.
 - **CI** (`.github/workflows/hestiang.yml`, additive to upstream's):
-  frozen-lockfile install with pinned pnpm 12.9.1, lib tests, typecheck,
+  frozen-lockfile install with pinned pnpm 12.29.0, lib tests, typecheck,
   locale-freshness gate (extract + `git diff --exit-code`), and the
   production build as the final gate.
 

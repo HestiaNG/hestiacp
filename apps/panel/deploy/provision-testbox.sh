@@ -120,8 +120,8 @@ if [ "${SKIP_FLIP:-0}" = "1" ]; then
 fi
 
 echo "==> [5/6] Building + installing the Next panel bundle"
-corepack enable > /dev/null 2>&1 || npm install -g pnpm@12.9.1 > /dev/null
-corepack prepare pnpm@12.9.1 --activate > /dev/null 2>&1 || true
+corepack enable > /dev/null 2>&1 || npm install -g pnpm@12.29.0 > /dev/null
+corepack prepare pnpm@12.29.0 --activate > /dev/null 2>&1 || true
 PNPM="$(command -v pnpm)" ./apps/panel/deploy/build-bundle.sh
 # Newest by mtime: dist/ accumulates one bundle per commit, and
 # an alphabetical ls picks the OLDEST (the first live flip was

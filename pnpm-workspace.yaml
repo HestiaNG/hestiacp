@@ -9,3 +9,6 @@ onlyBuiltDependencies:
 allowBuilds:
   esbuild: true
   sharp: true
+
+minimumReleaseAgeExclude:
+  - "@webhostingcoop/whc-theme@0.1.4"
