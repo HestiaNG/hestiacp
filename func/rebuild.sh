@@ -62,6 +62,9 @@ rebuild_user_conf() {
 	if [ -z "${RATE_LIMIT+x}" ]; then
 		sed -i "/MAIL_ACCOUNTS/a RATE_LIMIT='200'" $USER_DATA/user.conf
 	fi
+	if [ -z "${U_BACKUPS_INCREMENTAL+x}" ]; then
+		sed -i "/^U_BACKUPS=/a U_BACKUPS_INCREMENTAL='0'" "$USER_DATA/user.conf"
+	fi
 	# Run template trigger
 	if [ -x "$HESTIA/data/packages/$PACKAGE.sh" ]; then
 		$HESTIA/data/packages/$PACKAGE.sh "$user" "$CONTACT" "$NAME"
@@ -136,9 +139,9 @@ rebuild_user_conf() {
 		chmod 770 $USER_DATA/ssl
 		touch $USER_DATA/web.conf
 		chmod 660 $USER_DATA/web.conf
-		if [ "$(grep -w $user $HESTIA/data/queue/traffic.pipe)" ]; then
+		if ! grep -qw "$user" "$HESTIA/data/queue/traffic.pipe"; then
 			echo "$BIN/v-update-web-domains-traff $user" \
-				>> $HESTIA/data/queue/traffic.pipe
+				>> "$HESTIA/data/queue/traffic.pipe"
 		fi
 		echo "$BIN/v-update-web-domains-disk $user" \
 			>> $HESTIA/data/queue/disk.pipe
@@ -150,9 +153,11 @@ rebuild_user_conf() {
 		mkdir -p $HOMEDIR/$user/web
 		mkdir -p $HOMEDIR/$user/tmp
 		chmod 751 $HOMEDIR/$user/conf/web
-		chmod 751 $HOMEDIR/$user/web
-		chmod 771 $HOMEDIR/$user/tmp
-		chown --no-dereference $root:$user $HOMEDIR/$user/web
+		# Change owner and mode of the verified directories themselves, a path
+		# based chmod would follow a symlink swapped in by the user. web has
+		# to be owned by root, so the user can't replace the domain directories.
+		(cd_user_dir "$user" "web" && chown "root:$user" . && chmod 751 .)
+		(cd_user_dir "$user" "tmp" && chown "$user:$user" . && chmod 700 .)
 		if [ "$create_user" = "yes" ]; then
 			$BIN/v-rebuild-web-domains $user $restart
 		fi
@@ -191,7 +196,8 @@ rebuild_user_conf() {
 		fi
 		mkdir -p $HOMEDIR/$user/conf/mail/$domain
 		mkdir -p $HOMEDIR/$user/mail
-		chmod 751 $HOMEDIR/$user/mail
+		# Same as for web: verified directory, owned by root
+		(cd_user_dir "$user" "mail" && chown root . && chmod 751 .)
 		chmod 751 $HOMEDIR/$user/conf/mail
 		if [ "$create_user" = "yes" ]; then
 			$BIN/v-rebuild-mail-domains $user
@@ -234,7 +240,28 @@ rebuild_web_domain_conf() {
 
 	syshealth_repair_web_config
 	get_domain_values 'web'
-	is_ip_valid $IP
+
+	# IPv4 address of the domain (empty for IPv6-only domains)
+	local_ip=''
+	if [ -n "$IP" ]; then
+		is_ip_valid $IP
+	fi
+
+	# IPv6 address of the domain (dual-stack or IPv6-only). Addresses that are
+	# not available on this server (e.g. after a restore) are skipped.
+	local_ipv6=''
+	if [ -n "$IP6" ] && [ -f "$HESTIA/data/ips/$IP6" ]; then
+		local_ipv6="$IP6"
+	fi
+
+	# Fall back to the first available address if none is assigned
+	if [ -z "$local_ip" ] && [ -z "$local_ipv6" ]; then
+		if [ -n "$(get_user_ips)" ] || [ -z "$(get_user_ip6s)" ]; then
+			get_user_ip
+		else
+			get_user_ipv6
+		fi
+	fi
 	prepare_web_domain_values
 
 	# Remove old web configuration files
@@ -245,8 +272,24 @@ rebuild_web_domain_conf() {
 		rm -f /etc/$PROXY_SYSTEM/conf.d/$domain*.conf
 	fi
 
+	# Verify the root-owned web directory and the domain directory below it, a
+	# user who owns $HOMEDIR/$user could swap path components for symlinks.
+	# The domain is skipped if its directory can't be verified.
+	(cd_user_dir "$user" "web" && chown "root:$user" . && chmod 751 .)
+	(
+		enter_user_dir "$user" "web" root
+		if [ -L "./$domain" ]; then
+			check_result "$E_FORBIDEN" "$HOMEDIR/$user/web/$domain is a symlink"
+		fi
+		if [ ! -d "./$domain" ]; then
+			mkdir -- "./$domain"
+		fi
+		chown --no-dereference "$user:$user" -- "./$domain"
+		exit 0
+	) || return $?
+
 	# Temporary allow write permissions to owner
-	[ -d "$HOMEDIR/$user/web/$domain" ] && chmod 751 "$HOMEDIR/$user/web/$domain"
+	user_exec chmod 751 "$HOMEDIR/$user/web/$domain"
 
 	# Rebuilding domain directories
 	if [ -d "$HOMEDIR/$user/web/$domain/document_errors" ]; then
@@ -255,10 +298,6 @@ rebuild_web_domain_conf() {
 		fi
 	fi
 
-	if [ ! -d $HOMEDIR/$user/web/$domain ]; then
-		mkdir $HOMEDIR/$user/web/$domain
-	fi
-	chown --no-dereference $user:$user $HOMEDIR/$user/web/$domain
 	$BIN/v-add-fs-directory "$user" "$HOMEDIR/$user/web/$domain/public_html"
 	if [ ! -d "$HOMEDIR/$user/web/$domain/document_errors" ]; then
 		$BIN/v-add-fs-directory "$user" "$HOMEDIR/$user/web/$domain/document_errors"
@@ -279,19 +318,18 @@ rebuild_web_domain_conf() {
 		/var/log/$WEB_SYSTEM/domains/$domain.log \
 		/var/log/$WEB_SYSTEM/domains/$domain.error.log
 
-	# Creating symlinks
-	cd $HOMEDIR/$user/web/$domain/logs/
-	ln -f -s /var/log/$WEB_SYSTEM/domains/$domain.log .
-	ln -f -s /var/log/$WEB_SYSTEM/domains/$domain.error.log .
-	cd /
-
-	# Set ownership
-	chown --no-dereference $user:$user \
-		$HOMEDIR/$user/web/$domain \
-		$HOMEDIR/$user/web/$domain/private \
-		$HOMEDIR/$user/web/$domain/cgi-bin \
-		$HOMEDIR/$user/web/$domain/public_*html
-	chown -R $user:$user $HOMEDIR/$user/web/$domain/document_errors
+	# Creating symlinks and set ownership relative to the verified directories
+	# (skipped if the user replaced a directory with a symlink)
+	(
+		cd_user_dir "$user" "web/$domain/logs" || exit
+		ln -f -s /var/log/$WEB_SYSTEM/domains/$domain.log .
+		ln -f -s /var/log/$WEB_SYSTEM/domains/$domain.error.log .
+	)
+	(
+		cd_user_dir "$user" "web/$domain" || exit
+		chown --no-dereference "$user:$user" -- . private cgi-bin public_*html
+		chown -R --no-dereference "$user:$user" -- document_errors
+	)
 	chown root:$user /var/log/$WEB_SYSTEM/domains/$domain.*
 
 	# Adding vhost configuration
@@ -318,17 +356,27 @@ rebuild_web_domain_conf() {
 		fi
 	fi
 
-	# Refresh HTTPS redirection if previously enabled
-	if [ "$SSL_FORCE" = 'yes' ]; then
+	# Refresh HTTPS redirection, HSTS and FastCGI cache if previously enabled.
+	# Skip it while the domain or the user is suspended: the v-add-* scripts
+	# refuse to run then, so the delete would turn the setting off for good, and
+	# it would stay off after the domain is unsuspended. The existing config
+	# files are kept.
+	if [ "$SUSPENDED" = 'yes' ] || [ "$(get_user_value '$SUSPENDED')" = 'yes' ]; then
+		ssl_refresh='no'
+	else
+		ssl_refresh='yes'
+	fi
+
+	if [ "$SSL_FORCE" = 'yes' ] && [ "$ssl_refresh" = 'yes' ]; then
 		$BIN/v-delete-web-domain-ssl-force $user $domain no yes
 		$BIN/v-add-web-domain-ssl-force $user $domain no yes
 	fi
 
-	if [ "$SSL_HSTS" = 'yes' ]; then
+	if [ "$SSL_HSTS" = 'yes' ] && [ "$ssl_refresh" = 'yes' ]; then
 		$BIN/v-delete-web-domain-ssl-hsts $user $domain no yes
 		$BIN/v-add-web-domain-ssl-hsts $user $domain no yes
 	fi
-	if [ "$FASTCGI_CACHE" = 'yes' ]; then
+	if [ "$FASTCGI_CACHE" = 'yes' ] && [ "$ssl_refresh" = 'yes' ]; then
 		$BIN/v-delete-fastcgi-cache $user $domain
 		$BIN/v-add-fastcgi-cache $user $domain "$FASTCGI_DURATION"
 	fi
@@ -465,17 +513,18 @@ rebuild_web_domain_conf() {
 	DOMAINDIR_MODE=551
 	if [ "$DOMAINDIR_WRITABLE" = 'yes' ]; then DOMAINDIR_MODE=751; fi
 
-	# Set folder permissions
-	no_symlink_chmod 751 $HOMEDIR/$user/web/$domain \
-		$HOMEDIR/$user/web/$domain/stats \
-		$HOMEDIR/$user/web/$domain/logs
-	no_symlink_chmod 751 $HOMEDIR/$user/web/$domain/private \
-		$HOMEDIR/$user/web/$domain/cgi-bin \
-		$HOMEDIR/$user/web/$domain/public_*html \
-		$HOMEDIR/$user/web/$domain/document_errors
+	# Set folder permissions on the verified directories themselves, a path
+	# based chmod would follow a symlink swapped in by the user. Directories
+	# the user replaced with a symlink are skipped.
+	for web_dir in '' /stats /logs /private /cgi-bin /public_html /public_shtml /document_errors; do
+		(cd_user_dir "$user" "web/$domain$web_dir" && chmod 751 .)
+	done
 	chmod 640 /var/log/$WEB_SYSTEM/domains/$domain.*
 
-	chown --no-dereference $user:www-data $HOMEDIR/$user/web/$domain/public_*html
+	(
+		cd_user_dir "$user" "web/$domain" || exit
+		chown --no-dereference "$user:www-data" -- public_*html
+	)
 }
 # DNS domain rebuild
 rebuild_dns_domain_conf() {
@@ -501,8 +550,13 @@ rebuild_dns_domain_conf() {
 
 		# Sorting records
 		sort_dns_records
-		#Remove old sign files
-		rm -fr $HOMEDIR/$user/conf/dns/$domain.db.*
+		if [ "$DNSSEC" = "yes" ]; then
+			# Keep the signed zone, it holds the published serial
+			rm -f $HOMEDIR/$user/conf/dns/$domain.db.jnl
+		else
+			#Remove old sign files
+			rm -fr $HOMEDIR/$user/conf/dns/$domain.db.*
+		fi
 		# Updating zone
 		update_domain_zone
 
@@ -599,7 +653,7 @@ rebuild_mail_domain_conf() {
 		local local_ip=$(get_real_ip "$domain_ip")
 		is_ip_valid "$local_ip" "$user"
 	else
-		get_user_ip
+		get_user_ip_if_available
 	fi
 
 	if [ "$SUSPENDED" = 'yes' ]; then
@@ -673,9 +727,19 @@ rebuild_mail_domain_conf() {
 		fi
 
 		# Adding mail directory
-		if [ ! -e $HOMEDIR/$user/mail/$domain_idn ]; then
-			mkdir "$HOMEDIR/$user/mail/$domain_idn"
-		fi
+		# Operate relative to the verified root-owned mail directory, the user
+		# owns $HOMEDIR/$user and could swap "mail" for a symlink at any time
+		(
+			enter_user_dir "$user" "mail" root
+			if [ -L "./$domain_idn" ]; then
+				check_result "$E_FORBIDEN" "$HOMEDIR/$user/mail/$domain_idn is a symlink"
+			fi
+			if [ ! -e "./$domain_idn" ]; then
+				mkdir -- "./$domain_idn"
+			fi
+			chmod 770 -- "./$domain_idn"
+			chown -h "$user:mail" -- "./$domain_idn"
+		)
 
 		# Webamil client
 		if [ "$WEBMAIL" = '' ]; then
@@ -755,13 +819,11 @@ rebuild_mail_domain_conf() {
 		chmod 771 $HOMEDIR/$user/conf/mail/$domain
 		chmod 660 $HOMEDIR/$user/conf/mail/$domain/*
 		chmod 771 /etc/$MAIL_SYSTEM/domains/$domain_idn
-		chmod 770 $HOMEDIR/$user/mail/$domain_idn
 		chown -R $MAIL_USER:mail $HOMEDIR/$user/conf/mail/$domain
 		if [ "$IMAP_SYSTEM" = "dovecot" ]; then
 			chown -R dovecot:mail $HOMEDIR/$user/conf/mail/$domain/passwd
 		fi
 		chown $MAIL_USER:mail $HOMEDIR/$user/conf/mail/$domain/accounts
-		chown $user:mail $HOMEDIR/$user/mail/$domain_idn
 	fi
 
 	# Add missing SSL configuration flags to existing domains
@@ -803,7 +865,10 @@ rebuild_mail_domain_conf() {
 
 # Rebuild MySQL
 rebuild_mysql_database() {
+	local db_grant
 	mysql_connect $HOST
+	db_grant=$(mysql_grant_db_name "$DB")
+	check_result $? "Unable to determine grant syntax for database $DB"
 	mysql_query "CREATE DATABASE \`$DB\` CHARACTER SET $CHARSET" > /dev/null
 	if [ "$mysql_fork" = "mysql" ]; then
 		# mysql
@@ -847,8 +912,9 @@ rebuild_mysql_database() {
 			fi
 		fi
 	fi
-	mysql_query "GRANT ALL ON \`$DB\`.* TO \`$DBUSER\`@\`%\`" > /dev/null
-	mysql_query "GRANT ALL ON \`$DB\`.* TO \`$DBUSER\`@localhost" > /dev/null
+	mysql_revoke_obsolete_db_grants "$DB" "$DBUSER" "$db_grant"
+	mysql_query "GRANT ALL ON \`$db_grant\`.* TO \`$DBUSER\`@\`%\`" > /dev/null
+	mysql_query "GRANT ALL ON \`$db_grant\`.* TO \`$DBUSER\`@localhost" > /dev/null
 	mysql_query "$query" > /dev/null
 	if [ ! -z "$query2" ]; then
 		mysql_query "$query2" > /dev/null

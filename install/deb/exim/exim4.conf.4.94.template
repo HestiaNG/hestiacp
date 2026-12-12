@@ -13,7 +13,14 @@ smtp_banner = $smtp_active_hostname ESMTP
 smtp_active_hostname = ${lookup dnsdb{>: defer_never,ptr=$interface_address}{${listextract{1}{$value}}}{$primary_hostname}}
 add_environment = <; PATH=/bin:/usr/bin
 keep_environment =
+# IPv6 is only used on IPv6-only servers (see syshealth_adapt_exim_ipv6),
+# outgoing mail over IPv6 needs a reverse DNS entry for the address
+.include_if_exists /etc/exim4/hestia-ipv6.conf
+.ifdef HESTIA_IPV6
+disable_ipv6 = false
+.else
 disable_ipv6 = true
+.endif
 smtp_accept_max = 100
 smtp_accept_max_per_host = 20
 
@@ -81,7 +88,9 @@ DKIM_PRIVATE_KEY = ${if exists{DKIM_FILE}{DKIM_FILE}{0}}
 
 OUTGOING_IP = /etc/exim4/domains/${lookup{$sender_address_domain}dsearch{/etc/exim4/domains}}/ip
 
-SMTP_RELAY_FILE = ${if exists{/etc/exim4/domains/${lookup{$sender_address_domain}dsearch{/etc/exim4/domains}}/smtp_relay.conf}{/etc/exim4/domains/${lookup{$sender_address_domain}dsearch{/etc/exim4/domains}}/smtp_relay.conf}{/etc/exim4/smtp_relay.conf}}
+RELAY_SENDER_DOMAIN = ${if eq{$sender_address_domain}{}{${extract{2}{@}{$authenticated_id}}}{$sender_address_domain}}
+RELAY_DOMAIN_DIR = /etc/exim4/domains/${lookup{RELAY_SENDER_DOMAIN}dsearch{/etc/exim4/domains}}
+SMTP_RELAY_FILE = ${if exists{RELAY_DOMAIN_DIR/smtp_relay.conf}{RELAY_DOMAIN_DIR/smtp_relay.conf}{/etc/exim4/smtp_relay.conf}}
 SMTP_RELAY_HOST = ${lookup{host}lsearch{SMTP_RELAY_FILE}}
 SMTP_RELAY_PORT = ${lookup{port}lsearch{SMTP_RELAY_FILE}}
 SMTP_RELAY_USER = ${lookup{user}lsearch{SMTP_RELAY_FILE}}
@@ -121,22 +130,51 @@ acl_check_spammers:
 
 
 acl_check_mail:
-  deny    condition     = ${if eq{$sender_helo_name}{}}
-          message       = HELO required before MAIL
 
-  drop    !authenticated = *
-    	  message       =  Helo name contains an IP address (HELO was $sender_helo_name) and not is valid
-          condition     = ${if match{$sender_helo_name}{\N((\d{1,3}[.-]\d{1,3}[.-]\d{1,3}[.-]\d{1,3})|([0-9a-f]{8})|([0-9A-F]{8}))\N}{yes}{no}}
-          condition     = ${if match {${lookup dnsdb{>: defer_never,ptr=$sender_host_address}}\}{$sender_helo_name}{no}{yes}}
-          delay         = 45s
+  # 1. HELO is mandatory (applies to authenticated clients too)
+  deny    condition = ${if eq{$sender_helo_name}{}}
+          message   = HELO required before MAIL
 
-  drop    !authenticated = *
-		  condition     = ${if isip{$sender_helo_name}}
-          message       = Access denied - Invalid HELO name (See RFC2821 4.1.3)
+  # 1b. Local submissions (sendmail -bs) and trusted relay hosts
+  #     skip the HELO/DNS checks below
+  accept  hosts     = : +relay_from_hosts
 
+  # 2. Reject HELO that is a bare IP address
   drop    !authenticated = *
-		  condition    = ${if eq{[$interface_address]}{$sender_helo_name}}
-          message       = $interface_address is _my_ address
+          condition = ${if isip{$sender_helo_name}}
+          message   = HELO is a bare IP address: $sender_helo_name (see RFC 5321 4.1.3)
+
+  # 3. Temporary error if reverse DNS lookup failed
+  defer   !authenticated = *
+          condition = ${if eq{$host_lookup_deferred}{1}}
+          message   = Temporary DNS verification failure
+
+  # 4. Reject our own IP used as HELO
+  drop    !authenticated = *
+          condition = ${if or{{eq{[$interface_address]}{$sender_helo_name}}{eq{$interface_address}{$sender_helo_name}}}}
+          message   = $interface_address is our address
+
+  # 5. Require forward-confirmed reverse DNS (FCrDNS) (LOG-ONLY for now)
+  #    To enforce: change "warn" to "deny" and uncomment "message".
+  warn    !authenticated = *
+          condition   = ${if eq{$sender_host_name}{}}
+          log_message = NO_FCRDNS host=$sender_host_address helo=$sender_helo_name
+          # message   = No valid forward-confirmed reverse DNS for $sender_host_address
+
+  # 6. Reject IP-like HELOs (e.g. x.1-2-3-4.domain.com, x.1.2.3.4.domain.com,
+  #    and IPv4 address literals like [1.2.3.4]) unless they match the verified PTR
+  drop    !authenticated = *
+          condition = ${if match{$sender_helo_name}{\N\d{1,3}[.-]\d{1,3}[.-]\d{1,3}[.-]\d{1,3}\N}}
+          condition = ${if eqi{$sender_helo_name}{$sender_host_name}{no}{yes}}
+          message   = HELO contains an IP address and does not match PTR: $sender_helo_name
+
+  # 7. HELO should match the verified PTR (LOG-ONLY for now)
+  #    To enforce: change "warn" to "deny" and uncomment "message".
+  warn    !authenticated = *
+          condition   = ${if def:sender_host_name}
+          condition   = ${if eqi{$sender_helo_name}{$sender_host_name}{no}{yes}}
+          log_message = HELO_PTR_MISMATCH helo=$sender_helo_name ptr=$sender_host_name host=$sender_host_address
+          # message   = HELO does not match verified PTR hostname
 
   accept
 
@@ -323,6 +361,16 @@ autoreplay:
   driver = accept
   require_files = /etc/exim4/domains/${lookup{$domain}dsearch{/etc/exim4/domains/}}/autoreply.${local_part}.msg
   condition = ${if exists{/etc/exim4/domains/${lookup{$domain}dsearch{/etc/exim4/domains/}}/autoreply.${local_part}.msg}{yes}{no}}
+  # RFC 3834: do not auto-reply to bounces, automatic or bulk mail, mailing lists or spam
+  condition = ${if or{ \
+      {eq{$sender_address}{}} \
+      {match{$sender_address_local_part}{\N(?i)^(mailer-daemon|postmaster|no-?reply|do-?not-?reply|bounces?)([-+.].*)?$\N}} \
+      {and{{def:h_Auto-Submitted:}{!match{$h_Auto-Submitted:}{\N(?i)^\s*no\s*$\N}}}} \
+      {match{$h_Precedence:}{\N(?i)\b(bulk|list|junk)\b\N}} \
+      {def:h_List-Id:} \
+      {def:h_List-Unsubscribe:} \
+      {match{$h_X-Spam-Status:}{\N(?m)^Yes\N}} \
+    }{no}{yes}}
   retry_use_local_part
   transport = userautoreply
   unseen
@@ -344,7 +392,7 @@ localuser_fwd_only:
 localuser_spam:
   driver = accept
   transport = local_spam_delivery
-  condition = ${if eq {${if match{$h_X-Spam-Status:}{\N^Yes\N}{yes}{no}}} {${lookup{$local_part}lsearch{/etc/exim4/domains/${lookup{$domain}dsearch{/etc/exim4/domains/}}/passwd}{yes}{no_such_user}}}}
+  condition = ${if eq {${if match{$h_X-Spam-Status:}{\N(?m)^Yes\N}{yes}{no}}} {${lookup{$local_part}lsearch{/etc/exim4/domains/${lookup{$domain}dsearch{/etc/exim4/domains/}}/passwd}{yes}{no_such_user}}}}
 
 localuser:
   driver = accept
@@ -451,6 +499,9 @@ userautoreply:
   headers = Content-Type: text/plain; charset=utf-8;\nContent-Transfer-Encoding: 8bit
   subject = "${if def:h_Subject: {Autoreply: \"${rfc2047:$h_Subject:}\"} {Autoreply Message}}"
   to = "${sender_address}"
+  # At most one auto-reply per sender and per day for each mailbox
+  once = /var/spool/exim4/autoreply.${extract{1}{:}{${lookup{$local_part}lsearch{/etc/exim4/domains/${lookup{$domain}dsearch{/etc/exim4/domains/}}/accounts}}}}@${lookup{$domain}dsearch{/etc/exim4/domains/}}
+  once_repeat = 1d
 
 devnull:
   driver = appendfile
