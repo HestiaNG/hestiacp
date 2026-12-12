@@ -11,4 +11,4 @@ allowBuilds:
   sharp: true
 
 minimumReleaseAgeExclude:
-  - "@webhostingcoop/whc-theme@0.1.4"
+  - "@webhostingcoop/whc-theme@0.1.5"

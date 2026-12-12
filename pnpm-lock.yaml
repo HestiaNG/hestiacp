@@ -277,8 +277,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/hestiacp_lib
       '@webhostingcoop/whc-theme':
-        specifier: ^0.1.4
-        version: 0.1.4(react@19.3.1)
+        specifier: ^0.1.5
+        version: 0.1.5(react@19.3.1)
       '@xterm/addon-fit':
         specifier: ^0.11.0
         version: 0.11.0
@@ -1652,8 +1652,8 @@ packages:
   '@vueuse/shared@12.8.2':
     resolution: {integrity: sha512-dznP38YzxZoNloI0qpEfpkms8knDtaoQ6Y/sfS0L7Yki4zh40LFHEhur0odJC6xTHG5dxWVPiUWBXn+wCG2s5w==}
 
-  '@webhostingcoop/whc-theme@0.1.4':
-    resolution: {integrity: sha512-7iGMIEJmRMniPe+cKPL/r3qHKqz9Kpo7J6LKJP62dnIIu9GHJIkNjL5EcRMmjCA3BvqcCy5PqtuzKzuUa00cPw==}
+  '@webhostingcoop/whc-theme@0.1.5':
+    resolution: {integrity: sha512-ibriw1QK/BTy5rsIUTqKavbHjQwXKMRJmwIUEqPB3L20tqEjL5WlK913mwtxg0g1xjuHMoTURLQUDL1TTQnPNQ==}
     engines: {node: '>=18'}
     peerDependencies:
       react: ^18.0.0 || ^19.0.0
@@ -4096,7 +4096,7 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
-  '@webhostingcoop/whc-theme@0.1.4(react@19.3.1)':
+  '@webhostingcoop/whc-theme@0.1.5(react@19.3.1)':
     optionalDependencies:
       react: 19.3.1
 
