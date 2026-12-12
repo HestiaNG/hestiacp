@@ -1,10 +1,23 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { getSession, getT, hestia, effectiveUser } from "@/lib/panel";
+import {
+	getSession,
+	getT,
+	getTheme,
+	hestia,
+	effectiveUser,
+	WHC_LINKS,
+	WHC_THEME,
+} from "@/lib/panel";
+import { WhcProvider, WhcThemeChooser } from "@/components/WhcChrome";
+import { themeInitScript } from "@webhostingcoop/whc-theme/presets";
 import { returnToAdminAction } from "@/app/session/actions";
 import { MainMenu, type MainMenuItem } from "@/components/MainMenu";
 import "./globals.css";
 
+// Static metadata cannot see the per-request theme, so the title
+// stays HestiaCP for every theme; the WHC favicon/wordmark swap below
+// is done in the rendered <head> instead (see DESIGN.md).
 export const metadata: Metadata = {
 	title: "HestiaCP (Next.js panel)",
 	description: "HestiaNG — HestiaCP panel rebuilt on Next.js",
@@ -41,18 +54,10 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
 	const session = await getSession();
 	const t = await getT();
 
-	// Theme selection mirrors web/templates/includes/css.php: the
-	// account's theme (userTheme) wins over the system THEME; the
-	// default bundle is always loaded and a non-default theme layers
-	// on top. Pre-login there is no session yet — fall back to the
-	// system config, as the PHP login session does.
-	let theme = "default";
-	if (session) {
-		theme = String(session.data.userTheme || session.data.THEME || "default");
-	} else {
-		const sys = await hestia.listSysConfig().catch(() => null);
-		theme = String(sys?.config?.THEME || "default");
-	}
+	// The default bundle is always loaded and a non-default theme
+	// layers on top (getTheme mirrors css.php; see lib/panel.ts).
+	const theme = await getTheme();
+	const whc = theme === WHC_THEME;
 
 	const head = (
 		<>
@@ -60,8 +65,27 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
 			{theme !== "default" ? (
 				<link rel="stylesheet" href={`/hestia/themes/${theme}.min.css`} />
 			) : null}
-			<link rel="icon" href="/images/logo.svg" type="image/svg+xml" />
-			<link rel="alternate icon" href="/images/favicon.png" type="image/png" />
+			{whc ? (
+				<>
+					{/* Raleway via Google Fonts link (not next/font: no
+					    build-time fetch, and only WHC pages pay for it). */}
+					<link rel="preconnect" href="https://fonts.googleapis.com" />
+					<link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+					<link
+						rel="stylesheet"
+						href="https://fonts.googleapis.com/css2?family=Raleway:wght@400;500;600;700;800&display=swap"
+					/>
+					{/* No-FOUC preset restore: sets --whc-* + data-theme
+					    from the persisted pick before first paint. */}
+					<script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+					<link rel="icon" href="/images/whc-mark.svg" type="image/svg+xml" />
+				</>
+			) : (
+				<>
+					<link rel="icon" href="/images/logo.svg" type="image/svg+xml" />
+					<link rel="alternate icon" href="/images/favicon.png" type="image/png" />
+				</>
+			)}
 		</>
 	);
 
@@ -69,9 +93,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
 	// login template — no chrome, just the theme.
 	if (!session?.data.user) {
 		return (
-			<html lang="en">
+			<html lang="en" className={whc ? "whc-panel" : undefined}>
 				<head>{head}</head>
-				<body>{children}</body>
+				<body>{whc ? <WhcProvider>{children}</WhcProvider> : children}</body>
 			</html>
 		);
 	}
@@ -183,174 +207,200 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
 	const [bwQuotaSize, bwQuotaUnit] = humanize(Number(record?.BANDWIDTH ?? 0));
 	const userIcon = looking ? "fa-binoculars" : isAdmin ? "fa-user-tie" : "fa-user";
 
-	return (
-		<html lang={String(data.language ?? "en")}>
-			<head>{head}</head>
-			<body>
-				<div className="app">
-					<header className="app-header">
-						<div className="top-bar">
-							<div className="container top-bar-inner">
-								<div className="top-bar-left">
-									<a href="/" className="top-bar-logo" title="HestiaCP">
-										<img src="/images/logo-header.svg" alt="HestiaCP" width="54" height="29" />
-									</a>
-									<div className="top-bar-usage">
-										<div className="top-bar-usage-inner">
-											<span className="top-bar-usage-item">
-												<i className={`fas ${userIcon}`}></i>
-												<span className="u-text-bold">{user}</span>
-											</span>
-											<span className="top-bar-usage-item">
-												<i className="fas fa-hard-drive"></i>
-												<span className="u-text-bold">{diskSize}</span> {diskUnit} /{" "}
-												<span className="u-text-bold">
-													{record?.DISK_QUOTA === "unlimited" ? "∞" : diskQuotaSize}
-												</span>{" "}
-												{record?.DISK_QUOTA === "unlimited" ? "" : diskQuotaUnit}
-											</span>
-											<span className="top-bar-usage-item">
-												<i className="fas fa-right-left"></i>
-												<span className="u-text-bold">{bwSize}</span> {bwUnit} /{" "}
-												<span className="u-text-bold">
-													{record?.BANDWIDTH === "unlimited" ? "∞" : bwQuotaSize}
-												</span>{" "}
-												{record?.BANDWIDTH === "unlimited" ? "" : bwQuotaUnit}
-											</span>
-										</div>
-									</div>
-								</div>
-								<div className="top-bar-right">
-									<form action="/search" method="get" className="top-bar-search">
-										<input
-											name="q"
-											type="search"
-											className="form-control"
-											placeholder={t("Search")}
-											aria-label={t("Search")}
-										/>
-									</form>
-									<a
-										className="top-bar-menu-link"
-										href="/list/notifications"
-										title={t("Notifications")}
-									>
-										<i className="fas fa-bell"></i>
-										<span className="u-hidden">{t("Notifications")}</span>
-									</a>
-									<details className="top-bar-menu">
-										<summary className="top-bar-menu-link" title={t("Open menu")}>
-											<i className="fas fa-bars"></i>
-											<span className="u-hidden">{t("Open menu")}</span>
-										</summary>
-										<div className="top-bar-menu-panel">
-											<ul className="top-bar-menu-list">
-												<li className="top-bar-menu-item">
-													<a className="top-bar-menu-link" href={`/users/${user}`}>
-														<i className="fas fa-circle-user"></i>
-														<span className="top-bar-menu-link-label">
-															{user}
-															{record?.NAME ? ` (${record.NAME})` : ""}
-														</span>
-													</a>
-												</li>
-												{showFileManager ? (
-													<li className="top-bar-menu-item">
-														<a className="top-bar-menu-link" href="/fm/">
-															<i className="fas fa-folder-open"></i>
-															<span className="top-bar-menu-link-label">{t("File Manager")}</span>
-														</a>
-													</li>
-												) : null}
-												{showTerminal ? (
-													<li className="top-bar-menu-item">
-														<a className="top-bar-menu-link" href="/list/terminal/">
-															<i className="fas fa-terminal"></i>
-															<span className="top-bar-menu-link-label">{t("Web Terminal")}</span>
-														</a>
-													</li>
-												) : null}
-												{isAdmin ? (
-													<li className="top-bar-menu-item">
-														<a className="top-bar-menu-link" href="/edit/server">
-															<i className="fas fa-gears"></i>
-															<span className="top-bar-menu-link-label">
-																{t("Server settings")}
-															</span>
-														</a>
-													</li>
-												) : null}
-												<li className="top-bar-menu-item">
-													<a className="top-bar-menu-link" href="/list/jobs">
-														<i className="fas fa-list-check"></i>
-														<span className="top-bar-menu-link-label">Jobs</span>
-													</a>
-												</li>
-												<li className="top-bar-menu-item">
-													<a className="top-bar-menu-link" href="/list/stats">
-														<i className="fas fa-chart-line"></i>
-														<span className="top-bar-menu-link-label">{t("Statistics")}</span>
-													</a>
-												</li>
-												<li className="top-bar-menu-item">
-													<a
-														className="top-bar-menu-link"
-														href="https://hestiacp.com/docs/"
-														target="_blank"
-														rel="noopener"
-													>
-														<i className="fas fa-circle-question"></i>
-														<span className="top-bar-menu-link-label">{t("Help")}</span>
-													</a>
-												</li>
-												<li className="top-bar-menu-item">
-													<form action="/logout" method="post" className="top-bar-logout-form">
-														<button
-															type="submit"
-															className="top-bar-menu-link top-bar-menu-link-logout"
-														>
-															<i className="fas fa-right-from-bracket"></i>
-															<span className="top-bar-menu-link-label">{t("Log out")}</span>
-														</button>
-													</form>
-												</li>
-											</ul>
-										</div>
-									</details>
+	const shell = (
+		<div className="app">
+			<header className="app-header">
+				<div className="top-bar">
+					<div className="container top-bar-inner">
+						<div className="top-bar-left">
+							{whc ? (
+								<a href="/" className="top-bar-logo whc-top-bar-logo" title="WebHosting.coop">
+									<img
+										src="/images/whc-logo-header.svg"
+										alt="WebHosting.coop"
+										width="128"
+										height="32"
+									/>
+								</a>
+							) : (
+								<a href="/" className="top-bar-logo" title="HestiaCP">
+									<img src="/images/logo-header.svg" alt="HestiaCP" width="54" height="29" />
+								</a>
+							)}
+							<div className="top-bar-usage">
+								<div className="top-bar-usage-inner">
+									<span className="top-bar-usage-item">
+										<i className={`fas ${userIcon}`}></i>
+										<span className="u-text-bold">{user}</span>
+									</span>
+									<span className="top-bar-usage-item">
+										<i className="fas fa-hard-drive"></i>
+										<span className="u-text-bold">{diskSize}</span> {diskUnit} /{" "}
+										<span className="u-text-bold">
+											{record?.DISK_QUOTA === "unlimited" ? "∞" : diskQuotaSize}
+										</span>{" "}
+										{record?.DISK_QUOTA === "unlimited" ? "" : diskQuotaUnit}
+									</span>
+									<span className="top-bar-usage-item">
+										<i className="fas fa-right-left"></i>
+										<span className="u-text-bold">{bwSize}</span> {bwUnit} /{" "}
+										<span className="u-text-bold">
+											{record?.BANDWIDTH === "unlimited" ? "∞" : bwQuotaSize}
+										</span>{" "}
+										{record?.BANDWIDTH === "unlimited" ? "" : bwQuotaUnit}
+									</span>
 								</div>
 							</div>
 						</div>
-						<MainMenu items={menuItems} />
-					</header>
-					{looking ? (
-						<div className="impersonation-banner">
-							<span>{t("Viewing as %s", user)}</span>
-							<form action={returnToAdminAction}>
-								<input type="hidden" name="token" value={String(data.token ?? "")} />
-								<button type="submit" className="link-button">
-									{t("Return to admin")}
-								</button>
+						<div className="top-bar-right">
+							{whc ? <WhcThemeChooser className="whc-top-bar-chooser" /> : null}
+							<form action="/search" method="get" className="top-bar-search">
+								<input
+									name="q"
+									type="search"
+									className="form-control"
+									placeholder={t("Search")}
+									aria-label={t("Search")}
+								/>
 							</form>
+							<a
+								className="top-bar-menu-link"
+								href="/list/notifications"
+								title={t("Notifications")}
+							>
+								<i className="fas fa-bell"></i>
+								<span className="u-hidden">{t("Notifications")}</span>
+							</a>
+							<details className="top-bar-menu">
+								<summary className="top-bar-menu-link" title={t("Open menu")}>
+									<i className="fas fa-bars"></i>
+									<span className="u-hidden">{t("Open menu")}</span>
+								</summary>
+								<div className="top-bar-menu-panel">
+									<ul className="top-bar-menu-list">
+										<li className="top-bar-menu-item">
+											<a className="top-bar-menu-link" href={`/users/${user}`}>
+												<i className="fas fa-circle-user"></i>
+												<span className="top-bar-menu-link-label">
+													{user}
+													{record?.NAME ? ` (${record.NAME})` : ""}
+												</span>
+											</a>
+										</li>
+										{showFileManager ? (
+											<li className="top-bar-menu-item">
+												<a className="top-bar-menu-link" href="/fm/">
+													<i className="fas fa-folder-open"></i>
+													<span className="top-bar-menu-link-label">{t("File Manager")}</span>
+												</a>
+											</li>
+										) : null}
+										{showTerminal ? (
+											<li className="top-bar-menu-item">
+												<a className="top-bar-menu-link" href="/list/terminal/">
+													<i className="fas fa-terminal"></i>
+													<span className="top-bar-menu-link-label">{t("Web Terminal")}</span>
+												</a>
+											</li>
+										) : null}
+										{isAdmin ? (
+											<li className="top-bar-menu-item">
+												<a className="top-bar-menu-link" href="/edit/server">
+													<i className="fas fa-gears"></i>
+													<span className="top-bar-menu-link-label">{t("Server settings")}</span>
+												</a>
+											</li>
+										) : null}
+										<li className="top-bar-menu-item">
+											<a className="top-bar-menu-link" href="/list/jobs">
+												<i className="fas fa-list-check"></i>
+												<span className="top-bar-menu-link-label">Jobs</span>
+											</a>
+										</li>
+										<li className="top-bar-menu-item">
+											<a className="top-bar-menu-link" href="/list/stats">
+												<i className="fas fa-chart-line"></i>
+												<span className="top-bar-menu-link-label">{t("Statistics")}</span>
+											</a>
+										</li>
+										<li className="top-bar-menu-item">
+											<a
+												className="top-bar-menu-link"
+												href="https://hestiacp.com/docs/"
+												target="_blank"
+												rel="noopener"
+											>
+												<i className="fas fa-circle-question"></i>
+												<span className="top-bar-menu-link-label">{t("Help")}</span>
+											</a>
+										</li>
+										<li className="top-bar-menu-item">
+											<form action="/logout" method="post" className="top-bar-logout-form">
+												<button
+													type="submit"
+													className="top-bar-menu-link top-bar-menu-link-logout"
+												>
+													<i className="fas fa-right-from-bracket"></i>
+													<span className="top-bar-menu-link-label">{t("Log out")}</span>
+												</button>
+											</form>
+										</li>
+									</ul>
+								</div>
+							</details>
 						</div>
-					) : null}
-					<main className="app-content">{children}</main>
-					<footer className="app-footer">
-						<div className="container">
-							<p>
-								<a
-									href="https://hestiacp.com/"
-									className="app-footer-link"
-									target="_blank"
-									rel="noopener"
-								>
-									Hestia Control Panel
-								</a>{" "}
-								v{String(data.VERSION ?? "")} · Next.js panel (HestiaNG)
-							</p>
-						</div>
-					</footer>
+					</div>
 				</div>
-			</body>
+				<MainMenu items={menuItems} />
+			</header>
+			{looking ? (
+				<div className="impersonation-banner">
+					<span>{t("Viewing as %s", user)}</span>
+					<form action={returnToAdminAction}>
+						<input type="hidden" name="token" value={String(data.token ?? "")} />
+						<button type="submit" className="link-button">
+							{t("Return to admin")}
+						</button>
+					</form>
+				</div>
+			) : null}
+			<main className="app-content">{children}</main>
+			<footer className="app-footer">
+				<div className="container">
+					{whc ? (
+						<p>
+							{WHC_LINKS.map(([label, href], i) => (
+								<span key={href}>
+									{i > 0 ? " · " : null}
+									<a href={href} className="app-footer-link" target="_blank" rel="noopener">
+										{label}
+									</a>
+								</span>
+							))}{" "}
+							· Hestia Control Panel v{String(data.VERSION ?? "")} · Next.js panel (HestiaNG)
+						</p>
+					) : (
+						<p>
+							<a
+								href="https://hestiacp.com/"
+								className="app-footer-link"
+								target="_blank"
+								rel="noopener"
+							>
+								Hestia Control Panel
+							</a>{" "}
+							v{String(data.VERSION ?? "")} · Next.js panel (HestiaNG)
+						</p>
+					)}
+				</div>
+			</footer>
+		</div>
+	);
+
+	return (
+		<html lang={String(data.language ?? "en")} className={whc ? "whc-panel" : undefined}>
+			<head>{head}</head>
+			<body>{whc ? <WhcProvider>{shell}</WhcProvider> : shell}</body>
 		</html>
 	);
 }

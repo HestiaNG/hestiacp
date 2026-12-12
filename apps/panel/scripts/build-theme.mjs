@@ -90,7 +90,16 @@ for (const f of await readdir(faFonts)) {
 	if (emittedFonts.has(f)) continue;
 	await copyInto(join(faFonts, f), join("webfonts", f));
 }
-for (const f of ["logo.svg", "logo-header.svg", "favicon.png", "arrow.svg"]) {
+for (const f of [
+	"logo.svg",
+	"logo-header.svg",
+	"favicon.png",
+	"arrow.svg",
+	// WebHosting.coop theme branding (webhostingcoop.css / WHC_THEME)
+	"whc-logo.svg",
+	"whc-logo-header.svg",
+	"whc-mark.svg",
+]) {
 	await copyInto(join(rootDir, "web", "images", f), join("images", f));
 }
 console.log("theme assets done");

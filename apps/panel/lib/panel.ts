@@ -44,6 +44,36 @@ export async function getSession(): Promise<ShellSession | null> {
 	}
 }
 
+/** The WebHosting.coop brand theme (web/css/src/themes/webhostingcoop.css).
+ *  Selecting it in Server settings / the account theme turns on the full
+ *  WHC treatment in the root layout and login screen; every other theme
+ *  renders exactly as before. See apps/panel/DESIGN.md. */
+export const WHC_THEME = "webhostingcoop";
+
+/** Cross-site links shown in the footer/login under the WHC theme. */
+export const WHC_LINKS: [string, string][] = [
+	["WebHosting.coop", "https://webhosting.coop/"],
+	["Townhall", "https://townhall.webhosting.coop/"],
+	["Blog", "https://blog.webhosting.coop/"],
+	["Dev", "https://dev.webhosting.coop/"],
+];
+
+/**
+ * Theme selection mirrors web/templates/includes/css.php: the account's
+ * theme (userTheme) wins over the system THEME. Pre-login there is no
+ * session yet — fall back to the system config, as the PHP login
+ * session does. Theme names come from the filesystem
+ * (bin/v-list-sys-themes scans *.min.css); there is no hardcoded list.
+ */
+export async function getTheme(): Promise<string> {
+	const session = await getSession();
+	if (session) {
+		return String(session.data.userTheme || session.data.THEME || "default");
+	}
+	const sys = await hestia.listSysConfig().catch(() => null);
+	return String(sys?.config?.THEME || "default");
+}
+
 /**
  * The client IP for session binding. PHP's get_real_user_ip() reads
  * REMOTE_ADDR, which Hestia's nginx sets to the real client when it

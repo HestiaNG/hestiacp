@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { LoginLogo } from "@/components/LoginLogo";
 import { getSession, getT } from "@/lib/panel";
 import { twofaAction } from "./actions";
 
@@ -17,9 +18,7 @@ export default async function TwofaPage({
 	const t = await getT();
 	return (
 		<div className="login">
-			<a href="/" className="u-block u-mb40">
-				<img src="/images/logo.svg" alt="HestiaCP" width="100" height="120" />
-			</a>
+			<LoginLogo />
 			<form action={twofaAction}>
 				<h1 className="login-title">{t("Two-factor authentication")}</h1>
 				<p>

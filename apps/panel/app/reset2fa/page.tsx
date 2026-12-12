@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LoginLogo } from "@/components/LoginLogo";
 import { redirect } from "next/navigation";
 import { getSession, getT } from "@/lib/panel";
 import { reset2faAction } from "./actions";
@@ -22,9 +23,7 @@ export default async function Reset2faPage({
 	const t = await getT();
 	return (
 		<div className="login">
-			<a href="/" className="u-block u-mb40">
-				<img src="/images/logo.svg" alt="HestiaCP" width="100" height="120" />
-			</a>
+			<LoginLogo />
 			{query.unlocked ? (
 				<div>
 					<h1 className="login-title">{t("Account Unlocked")}</h1>

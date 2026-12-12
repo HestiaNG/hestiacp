@@ -1,0 +1,514 @@
+/*
+    Theme Name:  WebHostingCoop
+    Author:      WebHosting.coop (Josh Cox)
+    Website:     webhosting.coop
+*/
+
+@import url("../media_queries");
+
+/*
+ * WebHosting.coop theme — an override layer on top of default.css,
+ * like dark/flat/vestia. Every value routes through the WHC design
+ * tokens (--whc-*, from @webhostingcoop/whc-theme tokens.css) with
+ * the brand palette as fallback, so:
+ *   - in the PHP panel (no tokens.css loaded) the fallbacks render
+ *     the light WebHosting.coop brand as-is;
+ *   - in the Next.js panel, tokens.css + the ThemeChooser presets
+ *     set --whc-* on :root and this layer recolors live, dark
+ *     presets included.
+ * Palette: primary #0c719e, dark #083f59, deep/ink #003c5a,
+ * accent amber #efa649, copper #f58220, bg #f8f7f4,
+ * surface #f2f7fa, border #d4e2ea, Raleway, pill buttons.
+ * Text pairs are held to WCAG AA (>= 4.5:1) on the light palette;
+ * see apps/panel/DESIGN.md for the measured ratios.
+ */
+
+:root {
+	--font-family: var(--whc-font-sans, "Raleway", "Helvetica Neue", Arial, sans-serif);
+	--border-radius-base: var(--whc-radius, 0.375rem);
+
+	/* Colors */
+	--color-text: var(--whc-text, #333);
+	--color-text-link: color-mix(in srgb, var(--whc-primary, #0c719e) 75%, var(--whc-text, #333));
+	--color-text-link-hover: color-mix(
+		in srgb,
+		var(--whc-accent-500, #f58220) 55%,
+		var(--whc-text, #333)
+	);
+	--color-text-heading: var(--whc-ink, #003c5a);
+	--color-background: var(--whc-bg, #f8f7f4);
+
+	/* Alerts — white text on each, all >= 4.5:1 */
+	--alert-border-color: transparent;
+	--alert-box-shadow: var(--whc-shadow, 0 10px 30px rgb(0 60 90 / 18%));
+	--alert-text-shadow: none;
+	--alert-info-color: var(--whc-primary-700, #004d78);
+	--alert-danger-color: #b3261e;
+	--alert-success-color: #2e7d32;
+
+	/* Icons — WHC ramp first, distinct hues kept for scanning */
+	--icon-color-teal: #0e7c86;
+	--icon-color-purple: #7b3fa0;
+	--icon-color-maroon: var(--whc-accent-700, #b44a12);
+	--icon-color-red: #c62828;
+	--icon-color-green: #2e7d32;
+	--icon-color-orange: var(--whc-accent-600, #d95d16);
+	--icon-color-blue: var(--whc-primary, #0c719e);
+	--icon-color-lightblue: var(--whc-primary-400, #3d94ba);
+
+	/* Top Bar — legacy brand gradient, copper rule underneath */
+	--top-bar-background: var(--whc-gradient, linear-gradient(#083f59, #0c719e));
+	--top-bar-box-shadow: 0 4px 14px rgb(0 60 90 / 35%);
+	--top-bar-border-bottom: 3px solid var(--whc-accent-500, #f58220);
+
+	/* Charts */
+	--chart-label-color: var(--whc-muted, #5f737d);
+	--chart-grid-color: var(--whc-border, #d4e2ea);
+	--chart-line-1-color: var(--whc-primary, #0c719e);
+	--chart-line-2-color: var(--whc-accent-500, #f58220);
+	--chart-line-3-color: #2e7d32;
+}
+
+/* Top bar
+   ========================================================================== */
+
+.top-bar {
+	height: 48px;
+}
+
+.app-header {
+	padding-top: 48px;
+}
+
+.top-bar-usage-inner {
+	color: #fff;
+	text-shadow: none;
+}
+
+.top-bar-menu-link {
+	color: #fff;
+	text-shadow: none;
+
+	&:hover,
+	&:active,
+	&.active {
+		background: rgb(255 255 255 / 14%);
+		box-shadow: inset 0 -3px 0 var(--whc-accent-400, #efa649);
+	}
+}
+
+.top-bar-menu-link-logout {
+	/* White, not accent-200: amber on the gradient's light end
+	   (#0c719e) is only 3.75:1. */
+	color: #fff;
+	font-weight: 700;
+}
+
+.top-bar-menu-panel {
+	background-color: var(--whc-primary-dark, #083f59);
+	border-radius: 0 0 var(--whc-radius-lg, 0.75rem) var(--whc-radius-lg, 0.75rem);
+}
+
+.top-bar-notifications-panel {
+	background-color: var(--whc-bg, #f8f7f4);
+	border: 1px solid var(--whc-border, #d4e2ea);
+	border-radius: 0 0 var(--whc-radius-lg, 0.75rem) var(--whc-radius-lg, 0.75rem);
+}
+
+.top-bar-notification-item {
+	color: var(--whc-text, #333);
+	border-bottom-color: var(--whc-border, #d4e2ea);
+}
+
+/* Main menu
+   ========================================================================== */
+
+.main-menu {
+	background-color: var(--whc-surface, #f2f7fa);
+	border-bottom: 1px solid var(--whc-border, #d4e2ea);
+}
+
+.main-menu-item-link {
+	&:hover {
+		background-color: color-mix(
+			in srgb,
+			var(--whc-primary, #0c719e) 10%,
+			var(--whc-surface, #f2f7fa)
+		);
+
+		& .main-menu-item-label {
+			color: var(--color-text-link);
+		}
+	}
+
+	&.active {
+		& .main-menu-item-label {
+			color: var(--color-text-link-hover);
+
+			& .fas {
+				color: var(--whc-accent-600, #d95d16);
+			}
+		}
+	}
+
+	@media (--viewport-medium) {
+		border-bottom-color: transparent;
+
+		&:hover {
+			background-color: transparent;
+			border-bottom-color: var(--whc-primary-300, #68b2de);
+		}
+
+		&.active {
+			background-color: transparent;
+			border-bottom-color: var(--whc-accent-500, #f58220);
+		}
+	}
+}
+
+.main-menu-item-label {
+	color: var(--whc-ink, #003c5a);
+
+	& .fas {
+		color: var(--whc-primary, #0c719e);
+	}
+}
+
+.main-menu-stats {
+	color: var(--whc-muted, #5f737d);
+}
+
+/* Toolbar
+   ========================================================================== */
+
+.toolbar {
+	background-color: var(--whc-bg, #f8f7f4);
+	border-top-color: var(--whc-border, #d4e2ea);
+	border-bottom-color: var(--whc-border, #d4e2ea);
+}
+
+.toolbar-sorting-menu {
+	background-color: var(--whc-bg, #f8f7f4);
+	border-color: var(--whc-border, #d4e2ea);
+	border-radius: var(--whc-radius, 0.375rem);
+}
+
+/* Units table
+   ========================================================================== */
+
+.units-table-header {
+	background: var(--whc-primary-deep, #003c5a);
+	border-color: var(--whc-primary-deep, #003c5a);
+	box-shadow: none;
+}
+
+.units-table-heading-cell {
+	color: #fff;
+	font-weight: 600;
+
+	& a {
+		color: #fff;
+	}
+}
+
+.units-table-row {
+	background-color: var(--whc-bg, #f8f7f4);
+	border-color: var(--whc-border, #d4e2ea);
+	border-radius: var(--whc-radius-lg, 0.75rem);
+
+	&.selected {
+		background-color: var(--whc-surface, #f2f7fa);
+		box-shadow: var(--whc-shadow, 0 10px 30px rgb(0 60 90 / 18%));
+	}
+
+	@media (--viewport-large) {
+		&:hover {
+			background-color: var(--whc-surface, #f2f7fa);
+			box-shadow: 0 2px 10px rgb(0 60 90 / 14%);
+		}
+	}
+}
+
+.units-table-cell {
+	& a {
+		color: var(--color-text-link);
+		font-weight: 600;
+
+		&:hover {
+			color: var(--color-text-link-hover);
+		}
+	}
+}
+
+.units-table-badge {
+	background-color: var(--whc-accent-100, #fceccb);
+	color: var(--whc-accent-800, #8a3a12);
+	border-radius: var(--whc-radius-pill, 60px);
+	box-shadow: none;
+}
+
+/* Cards / stats / server summary
+   ========================================================================== */
+
+.card {
+	background-color: var(--whc-surface, #f2f7fa);
+	border-color: var(--whc-border, #d4e2ea);
+	border-radius: var(--whc-radius-lg, 0.75rem);
+	box-shadow: 0 2px 8px rgb(0 60 90 / 10%);
+}
+
+.card-title {
+	color: var(--whc-ink, #003c5a);
+}
+
+.stats-item {
+	border-bottom-color: var(--whc-border, #d4e2ea);
+
+	@media (--viewport-large) {
+		&:hover {
+			box-shadow: var(--whc-shadow, 0 10px 30px rgb(0 60 90 / 18%));
+		}
+	}
+}
+
+.box-collapse-header {
+	background: var(--whc-surface, #f2f7fa);
+	border-radius: var(--whc-radius, 0.375rem);
+}
+
+/* Forms
+   ========================================================================== */
+
+.form-control,
+.form-select {
+	background-color: var(--whc-bg, #f8f7f4);
+	border: 1px solid var(--whc-border, #d4e2ea);
+	color: var(--whc-text, #333);
+	border-radius: var(--whc-radius, 0.375rem);
+	box-shadow: none;
+
+	&:hover {
+		border-color: var(--whc-primary-300, #68b2de);
+	}
+
+	&:focus {
+		border-color: var(--whc-primary, #0c719e);
+		box-shadow: 0 0 0 3px rgb(12 113 158 / 28%);
+		outline: none;
+	}
+}
+
+.form-control:disabled,
+.form-select:disabled {
+	background-color: var(--whc-surface, #f2f7fa);
+	color: var(--whc-muted, #5f737d);
+	text-shadow: none;
+}
+
+.form-label {
+	color: var(--whc-ink, #003c5a);
+	font-weight: 600;
+}
+
+.hint {
+	color: var(--whc-muted, #5f737d);
+}
+
+/* Buttons — primary is the WHC copper pill with black text
+   (black on #f58220 is ~7.4:1); secondary is a quiet surface pill;
+   danger keeps a red hover so destructive actions still read red.
+   ========================================================================== */
+
+.button {
+	color: #000;
+	font-weight: 600;
+	text-shadow: none;
+	border: 1px solid var(--whc-accent-600, #d95d16);
+	border-radius: var(--whc-radius-pill, 60px);
+	background: var(--whc-accent-500, #f58220);
+	box-shadow: 0 2px 6px rgb(245 130 32 / 35%);
+	padding: 5px 25px;
+
+	&:hover {
+		color: #000;
+		text-shadow: none;
+		border-color: var(--whc-accent-500, #f58220);
+		background: var(--whc-accent-400, #efa649);
+		box-shadow: 0 3px 10px rgb(239 166 73 / 45%);
+	}
+
+	&:active {
+		color: #000;
+		text-shadow: none;
+		border-color: var(--color-text-link-hover);
+		background: var(--whc-accent-600, #d95d16);
+		box-shadow: none;
+	}
+
+	&:focus-visible {
+		outline: 3px solid rgb(12 113 158 / 55%);
+		outline-offset: 2px;
+	}
+}
+
+.button-secondary {
+	color: var(--whc-ink, #003c5a);
+	border-color: var(--whc-border, #d4e2ea);
+	background: var(--whc-surface, #f2f7fa);
+	box-shadow: none;
+
+	&:hover {
+		color: var(--color-text-link);
+		border-color: var(--whc-primary-300, #68b2de);
+		background: color-mix(in srgb, var(--whc-primary, #0c719e) 12%, var(--whc-surface, #f2f7fa));
+		box-shadow: none;
+	}
+
+	&:active {
+		color: var(--whc-ink, #003c5a);
+		border-color: var(--whc-primary, #0c719e);
+		background: color-mix(in srgb, var(--whc-primary, #0c719e) 22%, var(--whc-surface, #f2f7fa));
+	}
+}
+
+.button-danger {
+	&:hover {
+		background: #fdecea;
+		color: #b3261e;
+		text-shadow: none;
+		border-color: #b3261e;
+	}
+
+	&:active {
+		background: #f9d7d4;
+		color: #8c1d18;
+		text-shadow: none;
+		border-color: #8c1d18;
+	}
+}
+
+.button-circle,
+.button-floating {
+	border-radius: 50%;
+}
+
+/* Tabs
+   ========================================================================== */
+
+.tabs-item {
+	color: var(--whc-muted, #5f737d);
+
+	&:hover {
+		color: var(--color-text-link);
+	}
+
+	&[aria-selected="true"] {
+		color: var(--color-text-link-hover);
+		box-shadow: inset 0 -3px 0 var(--whc-accent-500, #f58220);
+	}
+}
+
+/* Login / reset
+   ========================================================================== */
+
+.page-login,
+.page-reset {
+	background:
+		radial-gradient(circle at 50% 30%, rgb(12 113 158 / 100%) 0%, rgb(0 60 90 / 100%) 100%),
+		var(--whc-primary-deep, #003c5a);
+}
+
+.login {
+	& .form-label {
+		color: #fff;
+	}
+
+	& .error {
+		color: #fff;
+		font-weight: 700;
+	}
+
+	@media (--viewport-small) {
+		background-color: var(--whc-bg, #f8f7f4);
+		border-top: 6px solid var(--whc-accent-500, #f58220);
+		border-radius: var(--whc-radius-lg, 0.75rem);
+		box-shadow: var(--whc-shadow, 0 10px 30px rgb(0 60 90 / 18%));
+
+		& .form-label {
+			color: var(--whc-ink, #003c5a);
+		}
+
+		& .error {
+			color: #b3261e;
+		}
+	}
+}
+
+.login-title {
+	color: #fff;
+	font-weight: 700;
+
+	@media (--viewport-small) {
+		color: var(--whc-ink, #003c5a);
+	}
+}
+
+.login-form-link {
+	/* White on the login gradient (amber fails AA at its light end). */
+	color: #fff;
+	text-decoration: underline;
+	font-weight: 600;
+
+	@media (--viewport-small) {
+		color: var(--color-text-link);
+
+		&:hover {
+			color: var(--color-text-link-hover);
+		}
+	}
+}
+
+/* Footer
+   ========================================================================== */
+
+.app-footer {
+	/* Dark end of the brand ramp so accent-200 links stay AA
+	   (7.8:1 on #083f59; amber on #0c719e would be 3.75:1). */
+	background: linear-gradient(var(--whc-primary-dark, #083f59), var(--whc-primary-deep, #003c5a));
+	border-top: 3px solid var(--whc-accent-500, #f58220);
+	color: #fff;
+}
+
+.app-footer-link {
+	color: var(--whc-accent-200, #fad35c);
+	font-weight: 600;
+
+	&:hover {
+		color: #fff;
+		text-decoration: underline;
+	}
+}
+
+/* Alerts
+   ========================================================================== */
+
+.alert {
+	border-radius: var(--whc-radius-lg, 0.75rem);
+}
+
+.inline-alert {
+	border-radius: var(--whc-radius, 0.375rem);
+}
+
+/* Modal
+   ========================================================================== */
+
+.modal {
+	background-color: var(--whc-bg, #f8f7f4);
+	border-radius: var(--whc-radius-lg, 0.75rem);
+	box-shadow: var(--whc-shadow, 0 10px 30px rgb(0 60 90 / 18%));
+}
+
+.modal-title {
+	color: var(--whc-ink, #003c5a);
+}
