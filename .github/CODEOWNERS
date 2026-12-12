@@ -1,0 +1,11 @@
+# HestiaNG fork-owned paths only. Upstream HestiaCP files are
+# deliberately left unowned here so upstream-sync PRs do not
+# generate review requests for code this fork does not maintain.
+# Next.js panel and its library
+/apps/ @joshuacox
+/packages/ @joshuacox
+# Fork CI and repo hygiene
+/.github/workflows/hestiang.yml @joshuacox
+/.github/CODEOWNERS @joshuacox
+/.github/pull_request_template.md @joshuacox
+/renovate.json @joshuacox

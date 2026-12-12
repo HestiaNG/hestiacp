@@ -1,5 +1,15 @@
 <h1 align="center"><a href="https://www.hestiacp.com/">Hestia Control Panel</a></h1>
 
+> **HestiaNG fork.** This is the HestiaNG fork of
+> [HestiaCP](https://github.com/hestiacp/hestiacp) — all credit for the
+> control panel itself goes to the upstream HestiaCP project and its
+> contributors; the README below is theirs. What this fork adds is a
+> Next.js panel (`apps/panel/`, backed by `packages/hestiacp_lib/`)
+> alongside the upstream PHP panel, plus an optional WebHosting.coop
+> branded theme. The branded theme is opt-in only: it applies solely
+> when the active Hestia theme is set to `webhostingcoop`, and the
+> normal `default` theme remains the default.
+
 ![HestiaCP Web Interface screenshot](https://storage.hestiacp.com/hestiascreen.png)
 
 <h2 align="center">Lightweight and powerful control panel for the modern web</h2>
